@@ -41,6 +41,8 @@ py-modules = [
   "moss_tts_nano_runtime",
   "onnx_tts_runtime",
   "ort_cpu_runtime",
+  "persian_frontend",
+  "reference_audio",
   "text_normalization_pipeline",
   "tts_robust_normalizer_single_script",
 ]

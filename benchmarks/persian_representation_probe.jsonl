@@ -1,0 +1,4 @@
+{"id":"raw","text":"آن مرد پیر امروز مرد.","description":"Raw Persian graphemes"}
+{"id":"selected_diacritics","text":"آن مَردِ پیر امروز مُرد.","description":"Selected contextual short vowels and Ezafe"}
+{"id":"fully_diacritized","text":"آنْ مَرْدِ پیرْ اِمْروزْ مُرْدْ.","description":"Aggressively/fully diacritized Persian probe"}
+{"id":"phoneme_transliteration","text":"aan marde pir emruz mord.","description":"Latin transliteration probe; not enabled for production"}

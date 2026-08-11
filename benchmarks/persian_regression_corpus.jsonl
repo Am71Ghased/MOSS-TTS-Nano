@@ -1,0 +1,70 @@
+{"id":"fa_001","category":"ezafe","text":"کتاب خوب من روی میز بزرگ اتاق قرار دارد.","expected_reading":"کتابِ خوبِ من روی میزِ بزرگِ اتاق قرار دارد."}
+{"id":"fa_002","category":"ezafe","text":"خانه قدیمی مادربزرگ کنار باغ است.","expected_reading":"خانهٔ قدیمیِ مادربزرگ کنارِ باغ است."}
+{"id":"fa_003","category":"ezafe","text":"رنگ آبی آسمان بسیار زیباست.","expected_reading":"رنگِ آبیِ آسمان بسیار زیباست."}
+{"id":"fa_004","category":"ezafe","text":"گزارش کامل وضعیت شبکه آماده شد.","expected_reading":"گزارشِ کاملِ وضعیتِ شبکه آماده شد."}
+{"id":"fa_005","category":"ezafe","text":"نسخه جدید برنامه روی سرور نصب شد.","expected_reading":"نسخهٔ جدیدِ برنامه روی سرور نصب شد."}
+{"id":"fa_006","category":"ezafe","text":"صدای آرام گوینده برای من مناسب است.","expected_reading":"صدایِ آرامِ گوینده برای من مناسب است."}
+{"id":"fa_007","category":"ezafe","text":"نتیجه آزمایش خون بیمار ثبت شد.","expected_reading":"نتیجهٔ آزمایشِ خونِ بیمار ثبت شد."}
+{"id":"fa_008","category":"ezafe","text":"فایل پشتیبان پایگاه داده سالم است.","expected_reading":"فایلِ پشتیبانِ پایگاهِ داده سالم است."}
+{"id":"fa_009","category":"ezafe","text":"کیفیت بالای صدای فارسی مهم‌تر است.","expected_reading":"کیفیتِ بالایِ صدایِ فارسی مهم‌تر است."}
+{"id":"fa_010","category":"ezafe","text":"تنظیم دقیق سرعت پردازنده لازم است.","expected_reading":"تنظیمِ دقیقِ سرعتِ پردازنده لازم است."}
+{"id":"fa_011","category":"homograph","text":"آن مرد پیر امروز مرد.","expected_reading":"آن مَردِ پیر امروز مُرد."}
+{"id":"fa_012","category":"homograph","text":"علم پزشکی پیشرفت کرد.","expected_reading":"عِلمِ پزشکی پیشرفت کرد."}
+{"id":"fa_013","category":"homograph","text":"علم ایران در میدان دیده می‌شد.","expected_reading":"عَلَمِ ایران در میدان دیده می‌شد."}
+{"id":"fa_014","category":"homograph","text":"کرم مرطوب‌کننده را روی پوست بزن.","expected_reading":"کِرِمِ مرطوب‌کننده را روی پوست بزن."}
+{"id":"fa_015","category":"homograph","text":"یک کرم خاکی در باغ دیدم.","expected_reading":"یک کِرمِ خاکی در باغ دیدم."}
+{"id":"fa_016","category":"homograph","text":"او صورت مسئله را پاک کرد.","expected_reading":"او صورتِ مسئله را پاک کرد."}
+{"id":"fa_017","category":"homograph","text":"صورت او خسته به نظر می‌رسید.","expected_reading":"صورتِ او خسته به نظر می‌رسید."}
+{"id":"fa_018","category":"homograph","text":"شیر آب آشپزخانه باز مانده است.","expected_reading":"شیرِ آبِ آشپزخانه باز مانده است."}
+{"id":"fa_019","category":"zwnj","text":"می‌خواهم برنامه‌ام را دوباره بررسی کنم.","expected_reading":"می‌خواهم برنامه‌ام را دوباره بررسی کنم."}
+{"id":"fa_020","category":"zwnj","text":"گزارش‌ها به‌روز شده‌اند.","expected_reading":"گزارش‌ها به‌روز شده‌اند."}
+{"id":"fa_021","category":"zwnj","text":"نمی‌توانم هم‌زمان دو کار را انجام دهم.","expected_reading":"نمی‌توانم هم‌زمان دو کار را انجام دهم."}
+{"id":"fa_022","category":"zwnj","text":"پایگاه‌داده به‌درستی همگام‌سازی شد.","expected_reading":"پایگاه‌داده به‌درستی همگام‌سازی شد."}
+{"id":"fa_023","category":"zwnj","text":"می‌شود نتیجه را ذخیره کنیم؟","expected_reading":"می‌شود نتیجه را ذخیره کنیم؟"}
+{"id":"fa_024","category":"zwnj","text":"آن‌ها آماده‌اند و منتظر پاسخ می‌مانند.","expected_reading":"آن‌ها آماده‌اند و منتظرِ پاسخ می‌مانند."}
+{"id":"fa_025","category":"compound_verb","text":"لطفاً دوباره تلاش کن.","expected_reading":"لطفاً دوباره تلاش کن."}
+{"id":"fa_026","category":"compound_verb","text":"سیستم تصمیم‌گیری را آغاز کرد.","expected_reading":"سیستم تصمیم‌گیری را آغاز کرد."}
+{"id":"fa_027","category":"compound_verb","text":"گزارش را مورد بررسی قرار دهید.","expected_reading":"گزارش را موردِ بررسی قرار دهید."}
+{"id":"fa_028","category":"compound_verb","text":"ارتباط با سرور قطع شده است.","expected_reading":"ارتباط با سرور قطع شده است."}
+{"id":"fa_029","category":"formal","text":"خواهشمند است اطلاعات درخواست‌شده را تکمیل فرمایید.","expected_reading":"خواهشمند است اطلاعاتِ درخواست‌شده را تکمیل فرمایید."}
+{"id":"fa_030","category":"formal","text":"نتیجه نهایی پس از تأیید مدیر اعلام خواهد شد.","expected_reading":"نتیجهٔ نهایی پس از تأییدِ مدیر اعلام خواهد شد."}
+{"id":"fa_031","category":"formal","text":"این گزارش بر اساس داده‌های ثبت‌شده تهیه شده است.","expected_reading":"این گزارش بر اساسِ داده‌هایِ ثبت‌شده تهیه شده است."}
+{"id":"fa_032","category":"formal","text":"لطفاً پیش از ادامه، شرایط استفاده را مطالعه کنید.","expected_reading":"لطفاً پیش از ادامه، شرایطِ استفاده را مطالعه کنید."}
+{"id":"fa_033","category":"colloquial","text":"سلام، خوبی؟","expected_reading":"سلام، خوبی؟"}
+{"id":"fa_034","category":"colloquial","text":"آره، الان انجامش می‌دم.","expected_reading":"آره، الان انجامش می‌دم."}
+{"id":"fa_035","category":"colloquial","text":"یه لحظه صبر کن، دارم چک می‌کنم.","expected_reading":"یه لحظه صبر کن، دارم چک می‌کنم."}
+{"id":"fa_036","category":"colloquial","text":"باشه، دوباره امتحان می‌کنیم.","expected_reading":"باشه، دوباره امتحان می‌کنیم."}
+{"id":"fa_037","category":"colloquial","text":"نه، هنوز جواب نداده.","expected_reading":"نه، هنوز جواب نداده."}
+{"id":"fa_038","category":"number","text":"سه سرور و ۱۲ ماشین مجازی فعال هستند.","expected_reading":"سه سرور و دوازده ماشینِ مجازی فعال هستند."}
+{"id":"fa_039","category":"time","text":"ساعت ۳:۳۰ جلسه داریم.","expected_reading":"ساعت سه و سی دقیقه جلسه داریم."}
+{"id":"fa_040","category":"time","text":"هشدار در ساعت ۰۸:۰۵ ثبت شد.","expected_reading":"هشدار در ساعت هشت و پنج دقیقه ثبت شد."}
+{"id":"fa_041","category":"date","text":"در تاریخ ۲۵ مرداد ۱۴۰۵ گزارش آماده می‌شود.","expected_reading":"در تاریخ بیست و پنجم مرداد یک هزار و چهارصد و پنج گزارش آماده می‌شود."}
+{"id":"fa_042","category":"date","text":"جلسه برای ۱۴۰۵/۰۵/۲۵ برنامه‌ریزی شد.","expected_reading":"جلسه برای بیست و پنجم مرداد یک هزار و چهارصد و پنج برنامه‌ریزی شد."}
+{"id":"fa_043","category":"percentage","text":"مصرف پردازنده به ۸۵٪ رسیده است.","expected_reading":"مصرفِ پردازنده به هشتاد و پنج درصد رسیده است."}
+{"id":"fa_044","category":"decimal","text":"دمای دستگاه ۳۷٫۵ درجه است.","expected_reading":"دمایِ دستگاه سی و هفت ممیز پنج درجه است."}
+{"id":"fa_045","category":"currency","text":"هزینه سرویس ۲۵۰٬۰۰۰ تومان است.","expected_reading":"هزینهٔ سرویس دویست و پنجاه هزار تومان است."}
+{"id":"fa_046","category":"currency","text":"مبلغ ۱٫۵ میلیون تومان پرداخت شد.","expected_reading":"مبلغ یک ممیز پنج میلیون تومان پرداخت شد."}
+{"id":"fa_047","category":"version","text":"نسخه 2.3.1 آماده انتشار است.","expected_reading":"نسخه دو نقطه سه نقطه یک آمادهٔ انتشار است.","notes":"Version tokens are protected in conservative normalization; compare raw versus spoken version in A/B."}
+{"id":"fa_048","category":"technical","text":"CPU روی هشتاد درصد است.","expected_reading":"سی‌پی‌یو روی هشتاد درصد است."}
+{"id":"fa_049","category":"technical","text":"API پاسخ معتبر برگرداند.","expected_reading":"اِی‌پی‌آی پاسخِ معتبر برگرداند."}
+{"id":"fa_050","category":"technical","text":"مدل ONNX روی CPU اجرا می‌شود.","expected_reading":"مدلِ آنِکس روی سی‌پی‌یو اجرا می‌شود."}
+{"id":"fa_051","category":"technical","text":"آدرس IP سرور تغییر کرده است.","expected_reading":"آدرسِ آی‌پیِ سرور تغییر کرده است."}
+{"id":"fa_052","category":"technical","text":"پایگاه داده PostgreSQL در دسترس نیست.","expected_reading":"پایگاهِ دادهٔ پُستگرِس کیو اِل در دسترس نیست."}
+{"id":"fa_053","category":"technical","text":"ارتباط Redis با برنامه برقرار شد.","expected_reading":"ارتباطِ رِدیس با برنامه برقرار شد."}
+{"id":"fa_054","category":"medical","text":"فشار خون بیمار کمی بالاست.","expected_reading":"فشارِ خونِ بیمار کمی بالاست."}
+{"id":"fa_055","category":"medical","text":"دیابت نوع دو باید کنترل شود.","expected_reading":"دیابتِ نوعِ دو باید کنترل شود."}
+{"id":"fa_056","category":"medical","text":"سطح کراتینین خون بررسی شد.","expected_reading":"سطحِ کراتینینِ خون بررسی شد."}
+{"id":"fa_057","category":"medical","text":"داروی ضد اضطراب را طبق دستور مصرف کنید.","expected_reading":"دارویِ ضدِ اضطراب را طبقِ دستور مصرف کنید."}
+{"id":"fa_058","category":"medical","text":"نارسایی کلیوی به پیگیری منظم نیاز دارد.","expected_reading":"نارساییِ کلیوی به پیگیریِ منظم نیاز دارد."}
+{"id":"fa_059","category":"medical","text":"نتیجه آزمایش تیروئید طبیعی است.","expected_reading":"نتیجهٔ آزمایشِ تیروئید طبیعی است."}
+{"id":"fa_060","category":"question","text":"آیا می‌خواهید ادامه دهیم؟","expected_reading":"آیا می‌خواهید ادامه دهیم؟"}
+{"id":"fa_061","category":"question","text":"کدام گزارش را باز کنم؟","expected_reading":"کدام گزارش را باز کنم؟"}
+{"id":"fa_062","category":"command","text":"لطفاً فایل را دانلود کن.","expected_reading":"لطفاً فایل را دانلود کن."}
+{"id":"fa_063","category":"command","text":"هشدارهای بحرانی را نمایش بده.","expected_reading":"هشدارهایِ بحرانی را نمایش بده."}
+{"id":"fa_064","category":"voice_agent","text":"درخواست شما ثبت شد.","expected_reading":"درخواستِ شما ثبت شد."}
+{"id":"fa_065","category":"voice_agent","text":"متوجه نشدم؛ لطفاً دوباره بگویید.","expected_reading":"متوجه نشدم؛ لطفاً دوباره بگویید."}
+{"id":"fa_066","category":"voice_agent","text":"یک لحظه منتظر بمانید.","expected_reading":"یک لحظه منتظر بمانید."}
+{"id":"fa_067","category":"voice_agent","text":"ارتباط برقرار نشد.","expected_reading":"ارتباط برقرار نشد."}
+{"id":"fa_068","category":"voice_agent","text":"عملیات با موفقیت انجام شد.","expected_reading":"عملیات با موفقیت انجام شد."}
+{"id":"fa_069","category":"long_context","text":"اگر ارتباط با سرور قطع شد، ابتدا وضعیت شبکه را بررسی کنید، سپس سرویس را دوباره راه‌اندازی کنید.","expected_reading":"اگر ارتباط با سرور قطع شد، ابتدا وضعیتِ شبکه را بررسی کنید، سپس سرویس را دوباره راه‌اندازی کنید."}
+{"id":"fa_070","category":"long_context","text":"گزارش امروز آماده است، اما پیش از ارسال باید اعداد و نمودارهای آن دوباره کنترل شوند.","expected_reading":"گزارشِ امروز آماده است، اما پیش از ارسال باید اعداد و نمودارهایِ آن دوباره کنترل شوند."}

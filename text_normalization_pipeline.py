@@ -6,6 +6,12 @@ import re
 import threading
 from dataclasses import dataclass
 
+from persian_frontend import (
+    PERSIAN_LANGUAGE_ID,
+    PersianFrontendOptions,
+    detect_text_language,
+    run_persian_frontend,
+)
 from tts_robust_normalizer_single_script import normalize_tts_text
 
 ENGLISH_VOICES = frozenset({"Trump", "Ava", "Bella", "Adam", "Nathan"})
@@ -129,10 +135,9 @@ class WeTextProcessingManager:
 
 
 def resolve_text_normalization_language(*, text: str, voice: str) -> str:
-    if re.search(r"[\u3400-\u9fff]", text):
-        return "zh"
-    if re.search(r"[A-Za-z]", text):
-        return "en"
+    detected_language = detect_text_language(text)
+    if detected_language != "und":
+        return detected_language
     if voice in ENGLISH_VOICES:
         return "en"
     return "zh"
@@ -198,16 +203,84 @@ def prepare_tts_request_texts(
     enable_wetext: bool,
     enable_normalize_tts_text: bool = True,
     text_normalizer_manager: WeTextProcessingManager | None,
+    persian_frontend_mode: str = "auto",
+    persian_expand_numbers: bool = True,
+    persian_normalize_abbreviations: bool = True,
+    persian_ezafe_representation: str = "raw",
+    persian_ezafe_predictor=None,
+    persian_homograph_representation: str = "raw",
+    persian_homograph_resolver=None,
 ) -> dict[str, object]:
     raw_text = str(text or "")
     raw_prompt_text = str(prompt_text or "")
+
+    detected_language = resolve_text_normalization_language(text=raw_text, voice=voice)
+    normalized_persian_mode = str(persian_frontend_mode or "auto").strip().lower()
+    if normalized_persian_mode not in {"auto", "disabled", "frontend", "experimental"}:
+        raise ValueError(f"Unsupported Persian frontend mode: {persian_frontend_mode}")
+
+    # Persian must never enter the Chinese or English WeText graphs.  The
+    # disabled mode exists for benchmark configuration B and still bypasses
+    # WeText; it applies only the upstream robust normalizer when requested.
+    if detected_language == PERSIAN_LANGUAGE_ID:
+        if normalized_persian_mode == "disabled":
+            final_text = normalize_tts_text(raw_text) if enable_normalize_tts_text else raw_text
+            final_prompt_text = normalize_tts_text(raw_prompt_text) if enable_normalize_tts_text and raw_prompt_text else raw_prompt_text
+            stages = ["robust"] if enable_normalize_tts_text else []
+            frontend_warnings: list[str] = []
+            frontend_metadata: dict[str, object] = {}
+        else:
+            options = PersianFrontendOptions(
+                expand_numbers=bool(persian_expand_numbers),
+                normalize_abbreviations=bool(persian_normalize_abbreviations),
+                ezafe_representation=str(persian_ezafe_representation or "raw"),
+                homograph_representation=str(persian_homograph_representation or "raw"),
+            )
+            frontend_result = run_persian_frontend(
+                raw_text,
+                options=options,
+                ezafe_predictor=persian_ezafe_predictor,
+                homograph_resolver=persian_homograph_resolver,
+            )
+            final_text = frontend_result.normalized_text
+            if raw_prompt_text and detect_text_language(raw_prompt_text) == PERSIAN_LANGUAGE_ID:
+                final_prompt_text = run_persian_frontend(
+                    raw_prompt_text,
+                    options=options,
+                    ezafe_predictor=persian_ezafe_predictor,
+                    homograph_resolver=persian_homograph_resolver,
+                ).normalized_text
+            else:
+                final_prompt_text = raw_prompt_text
+            stages = list(frontend_result.stages)
+            frontend_warnings = list(frontend_result.warnings)
+            frontend_metadata = dict(frontend_result.metadata)
+        return {
+            "text": final_text,
+            "prompt_text": final_prompt_text,
+            "normalized_text": final_text,
+            "normalized_prompt_text": final_prompt_text,
+            "normalization_method": "+".join(stages) if stages else "none",
+            "text_normalization_language": PERSIAN_LANGUAGE_ID,
+            "detected_language": PERSIAN_LANGUAGE_ID,
+            "text_normalization_enabled": bool(stages),
+            "wetext_processing_enabled": False,
+            "normalize_tts_text_enabled": bool(enable_normalize_tts_text),
+            "persian_frontend_mode": normalized_persian_mode,
+            "persian_frontend_warnings": frontend_warnings,
+            "persian_frontend_metadata": frontend_metadata,
+        }
+
+    # WeText only supports zh/en.  Arabic and other scripts bypass it instead
+    # of silently falling through the Chinese graph.
+    effective_enable_wetext = bool(enable_wetext and detected_language in {"zh", "en"})
 
     normalization_stages: list[str] = []
     normalization_language = ""
     intermediate_text = raw_text
     intermediate_prompt_text = raw_prompt_text
 
-    if enable_normalize_tts_text and enable_wetext:
+    if enable_normalize_tts_text and effective_enable_wetext:
         pre_robust_text = normalize_tts_text(raw_text)
         pre_robust_prompt_text = normalize_tts_text(raw_prompt_text) if raw_prompt_text else ""
         if pre_robust_text != raw_text:
@@ -226,7 +299,7 @@ def prepare_tts_request_texts(
         intermediate_prompt_text = pre_robust_prompt_text
         normalization_stages.append("robust_pre")
 
-    if enable_wetext:
+    if effective_enable_wetext:
         if text_normalizer_manager is None:
             raise RuntimeError("WeTextProcessing manager is unavailable.")
         wetext_input_text = intermediate_text
@@ -275,7 +348,7 @@ def prepare_tts_request_texts(
     if enable_normalize_tts_text:
         final_text = normalize_tts_text(intermediate_text)
         final_prompt_text = normalize_tts_text(intermediate_prompt_text) if intermediate_prompt_text else ""
-        robust_stage_name = "robust_post" if enable_wetext else "robust"
+        robust_stage_name = "robust_post" if effective_enable_wetext else "robust"
 
         if final_text != intermediate_text:
             logging.info(
@@ -299,8 +372,12 @@ def prepare_tts_request_texts(
         "normalized_text": final_text,
         "normalized_prompt_text": final_prompt_text,
         "normalization_method": "+".join(normalization_stages) if normalization_stages else "none",
-        "text_normalization_language": normalization_language,
-        "text_normalization_enabled": bool(enable_wetext or enable_normalize_tts_text),
-        "wetext_processing_enabled": bool(enable_wetext),
+        "text_normalization_language": normalization_language or detected_language,
+        "detected_language": detected_language,
+        "text_normalization_enabled": bool(effective_enable_wetext or enable_normalize_tts_text),
+        "wetext_processing_enabled": bool(effective_enable_wetext),
         "normalize_tts_text_enabled": bool(enable_normalize_tts_text),
+        "persian_frontend_mode": "disabled",
+        "persian_frontend_warnings": [],
+        "persian_frontend_metadata": {},
     }
