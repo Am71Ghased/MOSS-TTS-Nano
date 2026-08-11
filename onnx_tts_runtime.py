@@ -9,10 +9,10 @@ from typing import Any, Sequence
 
 import numpy as np
 import sentencepiece as spm
-import torch
-import torchaudio
 
 from moss_tts_nano.defaults import DEFAULT_OUTPUT_DIR
+from persian_frontend import PERSIAN_LANGUAGE_ID, detect_text_language, phrase_aware_persian_chunks
+from reference_audio import analyze_reference_audio, load_reference_audio_for_codec
 from text_normalization_pipeline import WeTextProcessingManager, prepare_tts_request_texts
 
 APP_DIR = Path(__file__).resolve().parent
@@ -192,6 +192,10 @@ def _prepare_text_for_sentence_chunking(text: str) -> str:
     normalized_text = normalized_text.replace("\r", " ").replace("\n", " ")
     while "  " in normalized_text:
         normalized_text = normalized_text.replace("  ", " ")
+    if detect_text_language(normalized_text) == PERSIAN_LANGUAGE_ID:
+        if normalized_text[-1] not in SENTENCE_END_PUNCTUATION and normalized_text[-1] not in {"؟", "!"}:
+            normalized_text += "."
+        return normalized_text
     if _contains_cjk(normalized_text):
         if normalized_text[-1] not in SENTENCE_END_PUNCTUATION:
             normalized_text += "。"
@@ -306,6 +310,7 @@ class OnnxTtsRuntime(OrtCpuRuntime):
         tokenizer_path = self.resolve_manifest_relative_path(tokenizer_relative_path)
         self.sp_model = spm.SentencePieceProcessor(model_file=str(tokenizer_path))
         self._text_normalizer_manager: WeTextProcessingManager | None = None
+        self._reference_audio_codes_cache: dict[tuple[str, int, int], list[list[int]]] = {}
 
     def _ensure_text_normalizer(self, enable_wetext: bool) -> WeTextProcessingManager | None:
         if not enable_wetext:
@@ -320,6 +325,15 @@ class OnnxTtsRuntime(OrtCpuRuntime):
     def encode_text(self, text: str) -> list[int]:
         return [int(token_id) for token_id in self.sp_model.encode(str(text or ""), out_type=int)]
 
+    def encode_text_debug(self, text: str) -> dict[str, object]:
+        token_ids = self.encode_text(text)
+        return {
+            "token_ids": token_ids,
+            "token_pieces": [str(piece) for piece in self.sp_model.id_to_piece(token_ids)],
+            "decoded_tokenizer_text": str(self.sp_model.decode(token_ids)),
+            "unknown_token_count": sum(1 for token_id in token_ids if token_id == int(self.sp_model.unk_id())),
+        }
+
     def count_text_tokens(self, text: str) -> int:
         return len(self.encode_text(text))
 
@@ -331,8 +345,18 @@ class OnnxTtsRuntime(OrtCpuRuntime):
         prompt_text: str = "",
         enable_wetext: bool = True,
         enable_normalize_tts_text: bool = True,
+        persian_frontend_mode: str = "auto",
+        persian_expand_numbers: bool = True,
+        persian_normalize_abbreviations: bool = True,
+        persian_ezafe_representation: str = "raw",
+        persian_ezafe_predictor=None,
+        persian_homograph_representation: str = "raw",
+        persian_homograph_resolver=None,
     ) -> dict[str, object]:
-        text_normalizer_manager = self._ensure_text_normalizer(enable_wetext)
+        detected_language = detect_text_language(text)
+        text_normalizer_manager = self._ensure_text_normalizer(
+            bool(enable_wetext and detected_language in {"zh", "en"})
+        )
         return prepare_tts_request_texts(
             text=text,
             prompt_text=prompt_text,
@@ -340,6 +364,13 @@ class OnnxTtsRuntime(OrtCpuRuntime):
             enable_wetext=bool(enable_wetext),
             enable_normalize_tts_text=bool(enable_normalize_tts_text),
             text_normalizer_manager=text_normalizer_manager,
+            persian_frontend_mode=persian_frontend_mode,
+            persian_expand_numbers=persian_expand_numbers,
+            persian_normalize_abbreviations=persian_normalize_abbreviations,
+            persian_ezafe_representation=persian_ezafe_representation,
+            persian_ezafe_predictor=persian_ezafe_predictor,
+            persian_homograph_representation=persian_homograph_representation,
+            persian_homograph_resolver=persian_homograph_resolver,
         )
 
     def split_text_by_token_budget(self, text: str, max_tokens: int) -> list[str]:
@@ -389,6 +420,12 @@ class OnnxTtsRuntime(OrtCpuRuntime):
         if not normalized_text:
             return []
         safe_max_tokens = max(1, int(max_tokens))
+        if detect_text_language(normalized_text) == PERSIAN_LANGUAGE_ID:
+            return phrase_aware_persian_chunks(
+                normalized_text,
+                token_counter=self.count_text_tokens,
+                max_tokens=safe_max_tokens,
+            )
         prepared_text = _prepare_text_for_sentence_chunking(normalized_text)
         sentence_candidates = _split_text_by_punctuation(prepared_text, SENTENCE_END_PUNCTUATION) or [prepared_text.strip()]
         sentence_slices: list[tuple[int, str]] = []
@@ -443,25 +480,22 @@ class OnnxTtsRuntime(OrtCpuRuntime):
         )
 
     def _load_reference_audio(self, reference_audio_path: str | Path) -> np.ndarray:
-        waveform, sample_rate = torchaudio.load(str(Path(reference_audio_path).expanduser().resolve()))
-        waveform = waveform.to(torch.float32)
         target_sample_rate = int(self.codec_meta["codec_config"]["sample_rate"])
         target_channels = int(self.codec_meta["codec_config"]["channels"])
-        if sample_rate != target_sample_rate:
-            waveform = torchaudio.functional.resample(waveform, sample_rate, target_sample_rate)
-        current_channels = int(waveform.shape[0])
-        if current_channels == target_channels:
-            pass
-        elif current_channels == 1 and target_channels > 1:
-            waveform = waveform.repeat(target_channels, 1)
-        elif current_channels > 1 and target_channels == 1:
-            waveform = waveform.mean(dim=0, keepdim=True)
-        else:
-            raise ValueError(f"Unsupported reference audio channel conversion: {current_channels} -> {target_channels}")
-        return waveform.unsqueeze(0).detach().cpu().numpy().astype(np.float32, copy=False)
+        return load_reference_audio_for_codec(
+            reference_audio_path,
+            target_sample_rate=target_sample_rate,
+            target_channels=target_channels,
+        )
 
     def encode_reference_audio(self, reference_audio_path: str | Path) -> list[list[int]]:
-        waveform = self._load_reference_audio(reference_audio_path)
+        resolved_path = Path(reference_audio_path).expanduser().resolve()
+        stat = resolved_path.stat()
+        cache_key = (str(resolved_path), int(stat.st_mtime_ns), int(stat.st_size))
+        cached = self._reference_audio_codes_cache.get(cache_key)
+        if cached is not None:
+            return [list(frame) for frame in cached]
+        waveform = self._load_reference_audio(resolved_path)
         waveform_length = int(waveform.shape[-1])
         outputs = self.sessions["codec_encode"].run(
             None,
@@ -481,6 +515,7 @@ class OnnxTtsRuntime(OrtCpuRuntime):
             prompt_audio_codes.append(
                 [int(audio_codes[0, frame_index, quantizer_index]) for quantizer_index in range(num_quantizers)]
             )
+        self._reference_audio_codes_cache = {cache_key: [list(frame) for frame in prompt_audio_codes]}
         return prompt_audio_codes
 
     def resolve_prompt_audio_codes(
@@ -531,26 +566,37 @@ class OnnxTtsRuntime(OrtCpuRuntime):
         prompt_audio_codes: list[list[int]],
         streaming: bool,
     ) -> dict[str, Any]:
+        chunk_started_at = time.perf_counter()
         text_token_ids = self.encode_text(text)
         request_rows = self.build_voice_clone_request_rows(prompt_audio_codes, text_token_ids)
         if not streaming:
             generated_frames = self.generate_audio_frames(request_rows)
             waveform = self.decode_full_audio_safe(generated_frames)
+            elapsed_seconds = time.perf_counter() - chunk_started_at
             return {
                 "text": text,
                 "text_token_ids": text_token_ids,
                 "generated_frames": generated_frames,
                 "waveform": waveform,
+                "time_to_first_audio_seconds": elapsed_seconds,
+                "elapsed_seconds": elapsed_seconds,
+                "stream_decode_chunk_count": 1,
+                "max_wall_inter_decode_gap_seconds": None,
+                "max_boundary_discontinuity_score": None,
             }
 
         pending_decode_frames: list[list[int]] = []
         emitted_chunks: list[np.ndarray] = []
         emitted_samples_total = 0
         first_audio_emitted_at_perf: float | None = None
+        decode_chunk_count = 0
+        last_decode_at_perf: float | None = None
+        inter_decode_gaps: list[float] = []
+        discontinuity_scores: list[float] = []
         self.codec_streaming_session.reset()
 
         def decode_pending_frames(force: bool) -> None:
-            nonlocal emitted_samples_total, first_audio_emitted_at_perf
+            nonlocal emitted_samples_total, first_audio_emitted_at_perf, decode_chunk_count, last_decode_at_perf
             pending_count = len(pending_decode_frames)
             if pending_count <= 0:
                 return
@@ -571,10 +617,22 @@ class OnnxTtsRuntime(OrtCpuRuntime):
             audio, audio_length = decoded
             if audio_length <= 0:
                 return
+            decoded_at_perf = time.perf_counter()
             if first_audio_emitted_at_perf is None:
-                first_audio_emitted_at_perf = time.perf_counter()
+                first_audio_emitted_at_perf = decoded_at_perf
+            if last_decode_at_perf is not None:
+                inter_decode_gaps.append(max(0.0, decoded_at_perf - last_decode_at_perf))
+            last_decode_at_perf = decoded_at_perf
             emitted_samples_total += audio_length
-            emitted_chunks.append(_merge_audio_channels([audio[0, channel_index, :audio_length] for channel_index in range(audio.shape[1])]))
+            decode_chunk_count += 1
+            decoded_waveform = _merge_audio_channels(
+                [audio[0, channel_index, :audio_length] for channel_index in range(audio.shape[1])]
+            )
+            if emitted_chunks and emitted_chunks[-1].size and decoded_waveform.size:
+                discontinuity_scores.append(
+                    float(np.mean(np.abs(decoded_waveform[0].reshape(-1) - emitted_chunks[-1][-1].reshape(-1))))
+                )
+            emitted_chunks.append(decoded_waveform)
 
         def on_frame(_generated_frames: list[list[int]], _step_index: int, frame: list[int]) -> None:
             pending_decode_frames.append(list(frame))
@@ -586,11 +644,21 @@ class OnnxTtsRuntime(OrtCpuRuntime):
         finally:
             self.codec_streaming_session.reset()
         waveform = _concat_waveforms(emitted_chunks)
+        elapsed_seconds = time.perf_counter() - chunk_started_at
         return {
             "text": text,
             "text_token_ids": text_token_ids,
             "generated_frames": generated_frames,
             "waveform": waveform,
+            "time_to_first_audio_seconds": (
+                first_audio_emitted_at_perf - chunk_started_at
+                if first_audio_emitted_at_perf is not None
+                else elapsed_seconds
+            ),
+            "elapsed_seconds": elapsed_seconds,
+            "stream_decode_chunk_count": decode_chunk_count,
+            "max_wall_inter_decode_gap_seconds": max(inter_decode_gaps, default=0.0),
+            "max_boundary_discontinuity_score": max(discontinuity_scores, default=0.0),
         }
 
     def synthesize(
@@ -607,8 +675,16 @@ class OnnxTtsRuntime(OrtCpuRuntime):
         voice_clone_max_text_tokens: int = 75,
         enable_wetext: bool = True,
         enable_normalize_tts_text: bool = True,
+        persian_frontend_mode: str = "auto",
+        persian_expand_numbers: bool = True,
+        persian_normalize_abbreviations: bool = True,
+        persian_ezafe_representation: str = "raw",
+        persian_ezafe_predictor=None,
+        persian_homograph_representation: str = "raw",
+        persian_homograph_resolver=None,
         seed: int | None = None,
     ) -> dict[str, Any]:
+        synthesis_started_at = time.perf_counter()
         if max_new_frames is not None:
             self.manifest["generation_defaults"]["max_new_frames"] = int(max_new_frames)
         normalized_sample_mode = _normalize_sample_mode(sample_mode, do_sample)
@@ -621,9 +697,22 @@ class OnnxTtsRuntime(OrtCpuRuntime):
             voice=str(voice or ""),
             enable_wetext=enable_wetext,
             enable_normalize_tts_text=enable_normalize_tts_text,
+            persian_frontend_mode=persian_frontend_mode,
+            persian_expand_numbers=persian_expand_numbers,
+            persian_normalize_abbreviations=persian_normalize_abbreviations,
+            persian_ezafe_representation=persian_ezafe_representation,
+            persian_ezafe_predictor=persian_ezafe_predictor,
+            persian_homograph_representation=persian_homograph_representation,
+            persian_homograph_resolver=persian_homograph_resolver,
         )
         prepared_text = str(prepared_texts["text"])
+        reference_audio_report = None
+        if prompt_audio_path:
+            reference_audio_report = analyze_reference_audio(prompt_audio_path).to_dict()
+            for warning in reference_audio_report["warnings"]:
+                logging.warning("reference audio validation: %s", warning)
         prompt_audio_codes = self.resolve_prompt_audio_codes(voice=voice, prompt_audio_path=prompt_audio_path)
+        generation_started_at = time.perf_counter()
         text_chunks = self.split_voice_clone_text(prepared_text, max_tokens=int(voice_clone_max_text_tokens))
         all_waveforms: list[np.ndarray] = []
         all_generated_frames: list[list[int]] = []
@@ -651,6 +740,10 @@ class OnnxTtsRuntime(OrtCpuRuntime):
             else (self.output_dir / DEFAULT_BROWSER_ONNX_OUTPUT_PATH.name).resolve()
         )
         audio_path = _write_waveform_to_wav(resolved_output_audio_path, waveform, sample_rate)
+        total_synthesis_seconds = time.perf_counter() - synthesis_started_at
+        audio_duration_seconds = float(waveform.shape[0]) / float(sample_rate) if sample_rate > 0 else 0.0
+        first_chunk_ttfb = float(chunk_results[0].get("time_to_first_audio_seconds", 0.0)) if chunk_results else 0.0
+        time_to_first_audio_seconds = (generation_started_at - synthesis_started_at) + first_chunk_ttfb
         return {
             "audio_path": str(audio_path),
             "waveform": waveform,
@@ -662,4 +755,37 @@ class OnnxTtsRuntime(OrtCpuRuntime):
             "do_sample": normalized_sample_mode != SAMPLE_MODE_GREEDY,
             "streaming": bool(streaming),
             "chunk_results": chunk_results,
+            "reference_audio_report": reference_audio_report,
+            "time_to_first_audio_seconds": time_to_first_audio_seconds,
+            "total_synthesis_seconds": total_synthesis_seconds,
+            "audio_duration_seconds": audio_duration_seconds,
+            "rtf": total_synthesis_seconds / audio_duration_seconds if audio_duration_seconds > 0 else float("inf"),
+            "sampling_parameters": {
+                key: self.manifest["generation_defaults"].get(key)
+                for key in (
+                    "text_temperature",
+                    "text_top_p",
+                    "text_top_k",
+                    "audio_temperature",
+                    "audio_top_p",
+                    "audio_top_k",
+                    "audio_repetition_penalty",
+                )
+            },
+            "max_wall_inter_decode_gap_seconds": max(
+                (
+                    float(item["max_wall_inter_decode_gap_seconds"])
+                    for item in chunk_results
+                    if item.get("max_wall_inter_decode_gap_seconds") is not None
+                ),
+                default=0.0,
+            ),
+            "max_boundary_discontinuity_score": max(
+                (
+                    float(item["max_boundary_discontinuity_score"])
+                    for item in chunk_results
+                    if item.get("max_boundary_discontinuity_score") is not None
+                ),
+                default=0.0,
+            ),
         }

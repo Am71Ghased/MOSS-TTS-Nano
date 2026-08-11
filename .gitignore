@@ -134,6 +134,17 @@ __pycache__/
 
 # models
 *.pkl
+models/
+benchmark_artifacts/
+benchmarks/results/latest/
+benchmarks/results/2026-08-11_x86_sampling_quick/wav/
+# Keep the benchmark measurements in git, plus one representative upstream vs
+# patched WAV pair. The full generated corpus is reproducible but too large.
+benchmarks/results/2026-08-11_x86_quick/wav/*
+!benchmarks/results/2026-08-11_x86_quick/wav/fa_001__A__upstream__seed1234.wav
+!benchmarks/results/2026-08-11_x86_quick/wav/fa_001__D__upstream__seed1234.wav
+benchmarks/results/2026-08-11_x86_quick/representation_probe/*.wav
+generated_audio/
 
 # *.wav
 # *.flac

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import logging
 from pathlib import Path
 from typing import Optional, Sequence
@@ -9,6 +10,13 @@ from onnx_tts_runtime import (
     DEFAULT_BROWSER_ONNX_MODEL_DIR,
     DEFAULT_BROWSER_ONNX_OUTPUT_PATH,
     OnnxTtsRuntime,
+)
+from persian_frontend import (
+    EzafeOnnxPredictor,
+    Ge2peHomographAdapter,
+    RuleBasedPersianHomographResolver,
+    segment_persian_sentences,
+    unicode_codepoints,
 )
 
 
@@ -127,6 +135,41 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
         action="store_true",
         help="Print the effective chunked text before synthesis.",
     )
+    parser.add_argument(
+        "--debug-persian",
+        action="store_true",
+        help="Print the complete Persian frontend/tokenizer/chunk/timing trace as JSON.",
+    )
+    parser.add_argument(
+        "--persian-frontend",
+        choices=("auto", "disabled", "frontend", "experimental"),
+        default="auto",
+        help="auto/frontend use the isolated Persian frontend; disabled is benchmark configuration B.",
+    )
+    parser.add_argument(
+        "--persian-preserve-numbers",
+        action="store_true",
+        help="Keep numeric glyphs instead of expanding them to Persian words.",
+    )
+    parser.add_argument(
+        "--persian-ezafe",
+        choices=("raw", "kasra", "ye_ezafe"),
+        default="raw",
+        help="Optional Ezafe representation applied after Persian normalization.",
+    )
+    parser.add_argument(
+        "--persian-ezafe-model-dir",
+        default=None,
+        help="Local abreza/persian-ezafe-albert directory (root or quantized subfolder).",
+    )
+    parser.add_argument(
+        "--persian-homograph",
+        choices=("raw", "selected_diacritics", "phonemes"),
+        default="raw",
+        help="Experimental contextual homograph representation. Phonemes must be A/B tested explicitly.",
+    )
+    parser.add_argument("--persian-ge2pe-py", default=None, help="Local GE2PE.py path for phoneme experiments.")
+    parser.add_argument("--persian-ge2pe-model", default=None, help="Local GE2PE/Homo-GE2PE checkpoint directory.")
     return parser.parse_args(argv)
 
 
@@ -168,6 +211,16 @@ def main(argv: Optional[Sequence[str]] = None) -> dict[str, object]:
     generation_defaults["audio_top_k"] = int(args.audio_top_k)
     generation_defaults["audio_repetition_penalty"] = float(args.audio_repetition_penalty)
     raw_text = resolve_text(args)
+    ezafe_predictor = None
+    if args.persian_ezafe != "raw" and args.persian_ezafe_model_dir:
+        ezafe_predictor = EzafeOnnxPredictor(args.persian_ezafe_model_dir, thread_count=1)
+    homograph_resolver = None
+    if args.persian_homograph == "selected_diacritics":
+        homograph_resolver = RuleBasedPersianHomographResolver()
+    elif args.persian_homograph == "phonemes":
+        if not args.persian_ge2pe_py or not args.persian_ge2pe_model:
+            raise ValueError("--persian-homograph phonemes requires --persian-ge2pe-py and --persian-ge2pe-model.")
+        homograph_resolver = Ge2peHomographAdapter(args.persian_ge2pe_py, args.persian_ge2pe_model)
     enable_wetext = bool(args.enable_wetext_processing) and not bool(args.disable_wetext_processing)
     enable_normalize_tts_text = bool(args.enable_normalize_tts_text) and not bool(args.disable_normalize_tts_text)
     prepared = runtime.prepare_synthesis_text(
@@ -175,6 +228,12 @@ def main(argv: Optional[Sequence[str]] = None) -> dict[str, object]:
         voice=str(args.voice or ""),
         enable_wetext=enable_wetext,
         enable_normalize_tts_text=enable_normalize_tts_text,
+        persian_frontend_mode=args.persian_frontend,
+        persian_expand_numbers=not bool(args.persian_preserve_numbers),
+        persian_ezafe_representation=args.persian_ezafe,
+        persian_ezafe_predictor=ezafe_predictor,
+        persian_homograph_representation=args.persian_homograph,
+        persian_homograph_resolver=homograph_resolver,
     )
     prepared_text = str(prepared["text"])
     logging.info(
@@ -185,6 +244,42 @@ def main(argv: Optional[Sequence[str]] = None) -> dict[str, object]:
     )
     if args.print_voice_clone_text_chunks:
         maybe_print_voice_clone_text_chunks(runtime, prepared_text, args.voice_clone_max_text_tokens)
+    if args.debug_persian:
+        tokenizer_debug = runtime.encode_text_debug(prepared_text)
+        chunks = runtime.split_voice_clone_text(prepared_text, max_tokens=args.voice_clone_max_text_tokens)
+        print(
+            json.dumps(
+                {
+                    "raw_text": raw_text,
+                    "normalized_text": prepared_text,
+                    "detected_language": prepared.get("detected_language"),
+                    "normalization_method": prepared.get("normalization_method"),
+                    "unicode_codepoints": unicode_codepoints(raw_text),
+                    "suspicious_unicode_codepoints": unicode_codepoints(raw_text, only_suspicious=True),
+                    **tokenizer_debug,
+                    "sentence_boundaries": segment_persian_sentences(prepared_text),
+                    "chunk_boundaries": chunks,
+                    "sampling_parameters": {
+                        key: generation_defaults.get(key)
+                        for key in (
+                            "sample_mode",
+                            "do_sample",
+                            "text_temperature",
+                            "text_top_p",
+                            "text_top_k",
+                            "audio_temperature",
+                            "audio_top_p",
+                            "audio_top_k",
+                            "audio_repetition_penalty",
+                        )
+                    },
+                    "frontend_warnings": prepared.get("persian_frontend_warnings", []),
+                    "frontend_metadata": prepared.get("persian_frontend_metadata", {}),
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
     if args.prompt_audio_path:
         logging.info("using direct reference audio path for voice cloning: %s", args.prompt_audio_path)
     else:
@@ -201,6 +296,12 @@ def main(argv: Optional[Sequence[str]] = None) -> dict[str, object]:
         voice_clone_max_text_tokens=args.voice_clone_max_text_tokens,
         enable_wetext=enable_wetext,
         enable_normalize_tts_text=enable_normalize_tts_text,
+        persian_frontend_mode=args.persian_frontend,
+        persian_expand_numbers=not bool(args.persian_preserve_numbers),
+        persian_ezafe_representation=args.persian_ezafe,
+        persian_ezafe_predictor=ezafe_predictor,
+        persian_homograph_representation=args.persian_homograph,
+        persian_homograph_resolver=homograph_resolver,
         seed=args.seed,
     )
     logging.info(
@@ -212,6 +313,22 @@ def main(argv: Optional[Sequence[str]] = None) -> dict[str, object]:
         result["streaming"],
         runtime.execution_provider,
     )
+    if args.debug_persian:
+        print(
+            json.dumps(
+                {
+                    "time_to_first_audio": result.get("time_to_first_audio_seconds"),
+                    "total_synthesis_time": result.get("total_synthesis_seconds"),
+                    "audio_duration": result.get("audio_duration_seconds"),
+                    "RTF": result.get("rtf"),
+                    "reference_audio_report": result.get("reference_audio_report"),
+                    "generated_frame_count": int(result["audio_token_ids"].shape[0]),
+                    "streaming_codec_decode": bool(result.get("streaming")),
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
     return result
 
 

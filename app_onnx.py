@@ -27,6 +27,8 @@ from text_normalization_pipeline import WeTextProcessingManager
 APP_DIR = Path(__file__).resolve().parent
 REPO_ROOT = APP_DIR
 from ort_cpu_runtime import _normalize_execution_provider, _resolve_stream_decode_frame_budget
+from persian_frontend import EzafeOnnxPredictor, RuleBasedPersianHomographResolver
+from reference_audio import analyze_reference_audio
 
 _LEGACY_RENDER_INDEX_HTML = legacy_app._render_index_html
 
@@ -218,7 +220,7 @@ class OnnxNanoTTSServiceAdapter:
         )
         elapsed_seconds = time.perf_counter() - start_time
         waveform = np.asarray(result["waveform"], dtype=np.float32)
-        return self._format_result_payload(
+        payload = self._format_result_payload(
             waveform=waveform,
             sample_rate=int(result["sample_rate"]),
             elapsed_seconds=elapsed_seconds,
@@ -227,6 +229,16 @@ class OnnxNanoTTSServiceAdapter:
             prompt_audio_path=prompt_audio_path,
             text_chunks=[str(chunk).strip() for chunk in result.get("text_chunks", []) if str(chunk).strip()],
         )
+        payload.update(
+            {
+                "time_to_first_audio_seconds": result.get("time_to_first_audio_seconds"),
+                "total_synthesis_seconds": result.get("total_synthesis_seconds"),
+                "audio_duration_seconds": result.get("audio_duration_seconds"),
+                "rtf": result.get("rtf"),
+                "reference_audio_report": result.get("reference_audio_report"),
+            }
+        )
+        return payload
 
     def synthesize_stream(
         self,
@@ -270,12 +282,21 @@ class OnnxNanoTTSServiceAdapter:
                     seed=seed,
                 )
                 start_time = time.perf_counter()
+                reference_audio_report = None
+                if prompt_audio_path:
+                    reference_audio_report = analyze_reference_audio(prompt_audio_path).to_dict()
+                    for warning in reference_audio_report["warnings"]:
+                        logging.warning("reference audio validation: %s", warning)
                 prompt_audio_codes = self.runtime.resolve_prompt_audio_codes(voice=voice, prompt_audio_path=prompt_audio_path)
                 text_chunks = self.runtime.split_voice_clone_text(str(text or ""), max_tokens=int(voice_clone_max_text_tokens))
                 sample_rate = int(self.runtime.codec_meta["codec_config"]["sample_rate"])
                 channels = int(self.runtime.codec_meta["codec_config"]["channels"])
                 emitted_samples_total = 0
                 first_audio_emitted_at_perf: float | None = None
+                last_non_pause_sample: np.ndarray | None = None
+                last_audio_event_at_perf: float | None = None
+                inter_chunk_gaps_seconds: list[float] = []
+                discontinuity_scores: list[float] = []
                 all_waveforms: list[np.ndarray] = []
                 all_generated_frames: list[list[int]] = []
 
@@ -288,9 +309,23 @@ class OnnxNanoTTSServiceAdapter:
 
                     def _emit_waveform(waveform: np.ndarray, *, is_pause: bool) -> None:
                         nonlocal emitted_samples_total, first_audio_emitted_at_perf
+                        nonlocal last_non_pause_sample, last_audio_event_at_perf
+                        emitted_at_perf = time.perf_counter()
                         audio_length = int(waveform.shape[0])
                         if first_audio_emitted_at_perf is None and not is_pause:
-                            first_audio_emitted_at_perf = time.perf_counter()
+                            first_audio_emitted_at_perf = emitted_at_perf
+                        wall_gap_seconds = 0.0
+                        if last_audio_event_at_perf is not None:
+                            wall_gap_seconds = max(0.0, emitted_at_perf - last_audio_event_at_perf)
+                            inter_chunk_gaps_seconds.append(wall_gap_seconds)
+                        last_audio_event_at_perf = emitted_at_perf
+                        discontinuity_score = 0.0
+                        if not is_pause and audio_length > 0:
+                            first_sample = np.asarray(waveform[0], dtype=np.float32).reshape(-1)
+                            if last_non_pause_sample is not None and last_non_pause_sample.shape == first_sample.shape:
+                                discontinuity_score = float(np.mean(np.abs(first_sample - last_non_pause_sample)))
+                                discontinuity_scores.append(discontinuity_score)
+                            last_non_pause_sample = np.asarray(waveform[-1], dtype=np.float32).reshape(-1)
                         emitted_samples_total += audio_length
                         lead_seconds = 0.0
                         if first_audio_emitted_at_perf is not None:
@@ -307,6 +342,13 @@ class OnnxNanoTTSServiceAdapter:
                                 "emitted_audio_seconds": emitted_samples_total / float(sample_rate),
                                 "lead_seconds": lead_seconds,
                                 "is_pause": bool(is_pause),
+                                "wall_inter_chunk_gap_seconds": wall_gap_seconds,
+                                "boundary_discontinuity_score": discontinuity_score,
+                                "time_to_first_audio_seconds": (
+                                    first_audio_emitted_at_perf - start_time
+                                    if first_audio_emitted_at_perf is not None
+                                    else None
+                                ),
                             }
                         )
 
@@ -375,6 +417,22 @@ class OnnxNanoTTSServiceAdapter:
                             prompt_audio_path=prompt_audio_path,
                             text_chunks=text_chunks,
                         ),
+                        "time_to_first_audio_seconds": (
+                            first_audio_emitted_at_perf - start_time
+                            if first_audio_emitted_at_perf is not None
+                            else None
+                        ),
+                        "audio_duration_seconds": (
+                            float(waveform.shape[0]) / float(sample_rate) if sample_rate > 0 else 0.0
+                        ),
+                        "rtf": (
+                            (time.perf_counter() - start_time) / (float(waveform.shape[0]) / float(sample_rate))
+                            if sample_rate > 0 and waveform.shape[0] > 0
+                            else float("inf")
+                        ),
+                        "max_wall_inter_chunk_gap_seconds": max(inter_chunk_gaps_seconds, default=0.0),
+                        "max_boundary_discontinuity_score": max(discontinuity_scores, default=0.0),
+                        "reference_audio_report": reference_audio_report,
                     }
                 )
             except Exception as exc:
@@ -605,6 +663,18 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
         help="onnxruntime execution provider. cuda requires an onnxruntime-gpu build.",
     )
     parser.add_argument("--max-new-frames", type=int, default=375)
+    parser.add_argument(
+        "--persian-frontend",
+        choices=("auto", "disabled", "frontend", "experimental"),
+        default="auto",
+    )
+    parser.add_argument("--persian-ezafe", choices=("raw", "kasra", "ye_ezafe"), default="raw")
+    parser.add_argument("--persian-ezafe-model-dir", default=None)
+    parser.add_argument(
+        "--persian-homograph",
+        choices=("raw", "selected_diacritics"),
+        default="raw",
+    )
     parser.add_argument("--share", action="store_true")
     return parser.parse_args(argv)
 
@@ -627,6 +697,31 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
         max_new_frames=args.max_new_frames,
         text_normalizer_manager=text_normalizer_manager,
     )
+    persian_ezafe_predictor = (
+        EzafeOnnxPredictor(args.persian_ezafe_model_dir, thread_count=1)
+        if args.persian_ezafe != "raw" and args.persian_ezafe_model_dir
+        else None
+    )
+    persian_homograph_resolver = (
+        RuleBasedPersianHomographResolver()
+        if args.persian_homograph == "selected_diacritics"
+        else None
+    )
+    original_prepare_tts_request_texts = legacy_app.shared_prepare_tts_request_texts
+
+    def _prepare_with_persian_policy(**kwargs):
+        kwargs.update(
+            {
+                "persian_frontend_mode": args.persian_frontend,
+                "persian_ezafe_representation": args.persian_ezafe,
+                "persian_ezafe_predictor": persian_ezafe_predictor,
+                "persian_homograph_representation": args.persian_homograph,
+                "persian_homograph_resolver": persian_homograph_resolver,
+            }
+        )
+        return original_prepare_tts_request_texts(**kwargs)
+
+    legacy_app.shared_prepare_tts_request_texts = _prepare_with_persian_policy
     warmup_manager = legacy_app.WarmupManager(runtime, text_normalizer_manager=text_normalizer_manager)
     warmup_manager.start()
 

@@ -1,0 +1,36 @@
+{
+  "generated_at": "2026-08-11T09:27:07.651240+00:00",
+  "platform": "Linux-6.18.35-x86_64-with-glibc2.39",
+  "python": "3.12.13",
+  "processor": "x86_64",
+  "cpu_count": 9,
+  "cpu_threads": 4,
+  "model_dir": "<model-dir>",
+  "reference_audio": "<reference-wav>",
+  "reference_report": {
+    "path": "<reference-wav>",
+    "duration_seconds": 8.0,
+    "sample_rate": 48000,
+    "channels": 2,
+    "peak_dbfs": -5.99994884152935,
+    "rms_dbfs": -24.762227269185235,
+    "clipping_ratio": 0.0,
+    "dc_offset": -9.700059890747071e-06,
+    "silence_ratio": 0.0025,
+    "noise_floor_dbfs": -41.956114177081744,
+    "snr_proxy_db": 17.19388690789651,
+    "suitable": true,
+    "warnings": []
+  },
+  "configurations": [
+    "A",
+    "B",
+    "C",
+    "D",
+    "D_ye"
+  ],
+  "sampling_profiles": [
+    "upstream"
+  ],
+  "corpus_rows": 4
+}

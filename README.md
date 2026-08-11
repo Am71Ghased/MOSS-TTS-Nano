@@ -446,6 +446,89 @@ The family currently includes:
 | **MOSS-SoundEffect** | `MossTTSDelay` | 8B | [![Hugging Face](https://img.shields.io/badge/Huggingface-Model-orange?logo=huggingface)](https://huggingface.co/OpenMOSS-Team/MOSS-SoundEffect) | [![ModelScope](https://img.shields.io/badge/ModelScope-Model-7B61FF?logo=modelscope&logoColor=white)](https://modelscope.cn/models/openmoss/MOSS-SoundEffect) |
 | **MOSS-TTS-Realtime** | `MossTTSRealtime` | 1.7B | [![Hugging Face](https://img.shields.io/badge/Huggingface-Model-orange?logo=huggingface)](https://huggingface.co/OpenMOSS-Team/MOSS-TTS-Realtime) | [![ModelScope](https://img.shields.io/badge/ModelScope-Model-7B61FF?logo=modelscope&logoColor=white)](https://modelscope.cn/models/openmoss/MOSS-TTS-Realtime) |
 
+## Persian CPU / Streaming
+
+This fork treats Persian (`fa`) as a separate frontend language. Persian is never sent to the Chinese or English WeText graphs. English and Chinese retain their existing pipeline. No model weights are changed and no fine-tuning is performed.
+
+The Persian path adds:
+
+- Arabic-to-Persian character mapping (`ي` → `ی`, `ك` → `ک`) without deleting ZWNJ;
+- conservative number, Jalali date, time, percentage, decimal, abbreviation, and punctuation handling;
+- phrase-aware long-text chunking;
+- optional quantized ONNX Ezafe detection through [`abreza/persian-ezafe-albert`](https://huggingface.co/abreza/persian-ezafe-albert);
+- optional selected-diacritic homograph experiments and a local GE2PE adapter;
+- reference WAV validation, tokenizer tracing, TTFB/RTF reporting, and streaming boundary metrics.
+
+One important tokenizer limitation remains: the upstream SentencePiece model has a dedicated Kasra token, but normalizes ZWNJ to a regular word boundary when text is encoded/decoded. The frontend preserves ZWNJ so another tokenizer/checkpoint can use it, while `--debug-persian` makes the current loss visible.
+
+### Debug one Persian request
+
+```bash
+python infer_onnx.py \
+  --model-dir models \
+  --text 'کتاب خوب من روی میز بزرگ اتاق قرار دارد.' \
+  --reference-audio-path reference.wav \
+  --output-audio-path output.wav \
+  --sample-mode fixed \
+  --seed 1234 \
+  --persian-frontend experimental \
+  --persian-ezafe kasra \
+  --persian-ezafe-model-dir models/persian-ezafe-albert \
+  --persian-homograph selected_diacritics \
+  --debug-persian
+```
+
+The debug trace includes raw/normalized text, language ID, Unicode code points, token IDs/pieces, tokenizer-decoded text, sentence/chunk boundaries, sampling settings, reference diagnostics, TTFB, total time, and RTF.
+
+### A/B configurations
+
+| Config | Behavior |
+|---|---|
+| A | Frozen pre-patch upstream routing, including legacy WeText selection; benchmark-only. |
+| B | WeText disabled; upstream robust normalizer retained. |
+| C | WeText disabled plus the custom Persian frontend. |
+| D | Custom frontend plus optional Ezafe and selected-diacritic homograph stages. |
+
+Run a reproducible benchmark with a fixed WAV and seed:
+
+```bash
+python benchmarks/benchmark_persian_onnx.py \
+  --model-dir models \
+  --reference-audio reference.wav \
+  --ezafe-model-dir models/persian-ezafe-albert \
+  --configs A,B,C,D,D_ye \
+  --profiles upstream \
+  --seed 1234 \
+  --cpu-threads 4 \
+  --limit 0
+```
+
+Use `--profiles all` for greedy, upstream fixed, conservative, low-temperature, balanced, and anti-repetition sampling. `fixed` is the optimized ONNX sampled-frame graph. The configurable `full` profiles execute a slower host-sampling path and must not be compared as if they had the same runtime cost.
+
+### Measured status (2026-08-11, Linux x86 CPU)
+
+The supplied clean 8-second WAV passed the automatic reference checks: 48 kHz stereo, no clipping, negligible DC offset, RMS -24.76 dBFS, 0.25% silence, and a 17.19 dB basic SNR proxy.
+
+| Config | Median warm TTFB | Median RTF | Faster-Whisper-small median WER |
+|---|---:|---:|---:|
+| A | 0.302 s | 0.700 | 0.944 |
+| B | 0.277 s | 0.681 | 1.194 |
+| C | 0.282 s | 0.617 | 1.244 |
+| D (Kasra) | 0.274 s | 0.621 | 1.000 |
+| D (Ye-Ezafe where appropriate) | 0.266 s | 0.658 | 1.000 |
+
+Latency passes on this CPU, but word preservation does not. The ASR screen found substitutions, skipped words, and repeated fragments across all configurations. ASR does not judge Ezafe, short vowels, homograph pronunciation, cadence, or voice identity; those still require listening. A separate four-sentence stream probe measured max wall inter-decode gaps of 0.116–0.316 seconds and boundary discontinuity scores of 0.007–0.028, but buffered playback/manual listening is still required to decide whether those boundaries are audible.
+
+The sampling search also found that only upstream `fixed` stayed real time in all four quick-test sentences (median RTF 0.630). Greedy had median RTF 1.352; configurable `full` profiles ranged from median RTF 1.364 to 1.589.
+
+Reports and A/B WAVs are under [`benchmarks/results/2026-08-11_x86_quick`](benchmarks/results/2026-08-11_x86_quick). Re-run the benchmark on the target Mac because these Linux x86 timings are not a substitute for the required Mac acceptance measurement.
+
+### Recommendation
+
+**DROP MOSS FOR PERSIAN.**
+
+The optimized ONNX latency is excellent, but the measured word-preservation failure remains after routing, normalization, Ezafe, homograph, reference-audio, streaming, and sampling experiments. This points to the checkpoint/tokenizer's Persian language/acoustic capability rather than a frontend-only defect. Do not fine-tune this 100M checkpoint until it is compared against a stronger Persian-capable baseline; if MOSS must be retained, Persian fine-tuning plus tokenizer/language coverage work is required and should be treated as a new model project, not a small frontend patch.
+
 ## License
 
 This repository will follow the license specified in the root `LICENSE` file. If you are reading this before that file is published, please treat the repository as **not yet licensed for redistribution**.
